@@ -90,6 +90,22 @@ function methods:TriggerEvent(event,...) local entry=self.callbacks and self.cal
 function methods:CloseMenu() self.menuClosed=true;self.menuOpen=false;self:TriggerEvent('OnMenuClose') end
 function methods:GetMenuDescription() return self.menuDescription end
 function methods:IsMenuOpen() return self.menuOpen==true end
+MenuInputContext={MouseButton=2,MouseWheel=3}
+local function openRadioMenu(dropdown)
+    local root={rows={}}
+    function root:SetScrollMode() end
+    function root:AddMenuAcquiredCallback(fn) self.acquire=fn end
+    function root:AddMenuReleasedCallback(fn) self.release=fn end
+    function root:CreateRadio(label,selected,choose,value)
+        local row={pick=function(input) choose(value,input) end}
+        function row:AddInitializer(fn) self.initialize=fn end
+        self.rows[label]=row
+        return row
+    end
+    dropdown.menuDescription=root;dropdown.menuOpen=true
+    dropdown.menu(dropdown,root)
+    return root.rows
+end
 function methods:GetUnboundedStringWidth()
     local longest=0;for line in ((self.text or '')..'\n'):gmatch('(.-)\n') do longest=math.max(longest,#line) end
     return longest*(self.fontSize or 12)*.55
@@ -228,8 +244,11 @@ local function dispatchEvent(name,...)
     end
     assert(#callbackErrors==0,callbackErrors[1])
 end
-local N={};local files={}
-for line in io.lines(ROOT..'/AsTheCrowFlies/AsTheCrowFlies.toc') do if line:match('%.lua$') then files[#files+1]=line end end
+local N={};local files={};local tocVersion
+for line in io.lines(ROOT..'/AsTheCrowFlies/AsTheCrowFlies.toc') do
+    if line:match('%.lua$') then files[#files+1]=line end
+    tocVersion=tocVersion or line:match('^## Version: (.+)$')
+end
 for _,name in ipairs(files) do assert(loadfile(ROOT..'/AsTheCrowFlies/'..name))('AsTheCrowFlies',N) end
 local A,C,U=N.Adapter,N.Core,N.UI;local count=0
 local function setPreference(c,path,value)
@@ -249,6 +268,7 @@ local function option(owner,page,index)
 end
 local function test(name,fn) local ok,err=pcall(fn);assert(ok,name..': '..tostring(err).." callback: "..tostring(callbackErrors[1]));assert(#callbackErrors==0,callbackErrors[1]);count=count+1 end
 test('TOC load and ADDON_LOADED restoration lifecycle',function()
+    assert(tocVersion and N.App.version==tocVersion,'SND and TOC versions must agree')
     assert(not C.ready);AsTheCrowFliesDB={version=1,font='Arial',scale=.9};AsTheCrowFliesCharacter={version=1,build='old'}
     dispatchEvent('ADDON_LOADED','AnotherAddon');assert(not C.ready)
     dispatchEvent('ADDON_LOADED','AsTheCrowFlies');assert(C.ready and C.profile.font=='Arial' and C.profile.scale==.9)
@@ -472,9 +492,16 @@ test('fonts reach dropdown rows and late SharedMedia registration',function()
     callbacks.LibSharedMedia_Registered(nil,'font')
     local font=option(N.Options,'appearance',2)
     assert(U.title.font=='expressway.ttf' and font.Text.font=='expressway.ttf' and U.menuFont.font=='expressway.ttf',tostring(U.title.font)..'/'..tostring(font.Text.font)..'/'..tostring(U.menuFont.font)..'/'..N.App:Get('font'))
-    local initializers={};local root={SetScrollMode=function() end,AddMenuAcquiredCallback=function()end,AddMenuReleasedCallback=function()end,CreateRadio=function() return {AddInitializer=function(_,fn) initializers[#initializers+1]=fn end} end}
-    U.routeOrder.menu(nil,root);local fontString=setmetatable({SetFontObject=function(self,font) self.actual=font end},{__index=function(_,key) if key=='SetFont' then error('compositor SetFont access') end end})
-    initializers[1]({fontString=fontString});assert(fontString.actual==U.menuFont)
+    local fontString={SetFontObject=function(self,font) self.actual=font end,SetTextToFit=function(self,text) self.text=text end}
+    setmetatable(fontString,{__index=function(_,key) if key=='SetFont' then error('compositor SetFont access') end end})
+    openRadioMenu(U.routeOrder).Distance.initialize({fontString=fontString})
+    assert(fontString.actual==U.menuFont);U.routeOrder:CloseMenu()
+    local rows=openRadioMenu(font)
+    rows.Expressway.initialize({fontString=fontString})
+    assert(fontString.actual.font=='expressway.ttf' and fontString.text=='Expressway')
+    rows.Arial.initialize({fontString=fontString})
+    assert(fontString.actual.font=='Fonts\\ARIALN.TTF' and fontString.text=='Arial')
+    assert(N.App:Get('font')=='Expressway');font:CloseMenu()
     local before=#U.texts;U:RefreshFonts();assert(#U.texts==before);LibStub=nil;N.App.fonts:Refresh()
 end)
 
@@ -752,10 +779,14 @@ test('typed intent planning keeps semantic candidates ahead of closer incidental
 end)
 test('edge selection and unlocked dragging tuck on the correct side without changing navigation',function()
     C:Stop();C:ShowPanel(true);local saved=N.Model.Copy(C.profile);local state=C.nav;local O=N.Options
-    local actions={};local root={SetScrollMode=function() end,AddMenuAcquiredCallback=function()end,AddMenuReleasedCallback=function()end,CreateRadio=function(_,label,selected,choose)
-        actions[label]=function()choose(({['Right screen edge']='right',['Left screen edge']='left',['Free (dragged)']='none'})[label])end;return {AddInitializer=function() end}
-    end}
-    local dropdown=option(O,'position',2);dropdown.menuDescription=root;dropdown.menuOpen=true;dropdown.menu(dropdown,root);actions['Right screen edge']();dropdown:CloseMenu()
+    local dropdown=option(O,'position',2)
+    local dismissed=openRadioMenu(dropdown)['Right screen edge']
+    dropdown:CloseMenu();dismissed.pick({context=MenuInputContext.MouseButton})
+    assert(C.profile.dock==saved.dock and not C.tucked)
+    local current=openRadioMenu(dropdown)['Right screen edge']
+    dismissed.pick({context=MenuInputContext.MouseWheel})
+    assert(C.profile.dock==saved.dock and not C.tucked)
+    current.pick({context=MenuInputContext.MouseButton});dropdown:CloseMenu()
     assert(C.profile.dock=='right' and C.tucked and U.handle:IsShown() and not U.frame:IsShown() and C.nav==state)
     assert(U.handle.point[1]=='TOPRIGHT');U.handle.scripts.OnMouseDown(U.handle,'LeftButton');U.handle.scripts.OnClick();assert(not C.tucked and U.frame:IsShown())
     setPreference(C,'locked',true);local x,y=C.profile.x,C.profile.y

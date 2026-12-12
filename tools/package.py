@@ -44,12 +44,6 @@ def build(root=ROOT, local_data=False, release=False):
     if 'Bindings.xml' in members:
         raise ValueError('Bindings.xml is loaded automatically and must not be listed in the TOC')
     expected = {'Libs/SomethingNeedDoing/LICENSE', 'Libs/SomethingNeedDoing/UPSTREAM.json', 'AsTheCrowFlies.toc', 'Bindings.xml', *members, *(f'Media/{name}.tga' for name in MEDIA)}
-    upstream = addon / "Libs/SomethingNeedDoing"
-    pin = json.loads((upstream / "UPSTREAM.json").read_text())
-    assert pin["tag"] == "v0.6.2" and pin["version"] == "0.6.2" and pin["commit"] == "dd74f734fa8152057ba517e54c6484b5406799d1"
-    assert set(pin["sha256"]) == {"Core.lua", "Diagnostics.lua", "Scope.lua", "State.lua", "Settings.lua", "UI.lua", "Options.lua", "LICENSE"}
-    for name, checksum in pin["sha256"].items():
-        assert hashlib.sha256((upstream / name).read_bytes()).hexdigest() == checksum, name
     for name in expected:
         if Path(name).is_absolute() or '\\' in name or '..' in Path(name).parts:
             raise ValueError('Unsafe addon path')
@@ -62,6 +56,22 @@ def build(root=ROOT, local_data=False, release=False):
     if actual != expected:
         raise ValueError('Addon files do not match TOC and media allowlist: ' + str(sorted(actual ^ expected)))
     payload = {'AsTheCrowFlies/' + name: read(addon / name) for name in sorted(expected)}
+    # Verify the actual ZIP inputs, including when Python runs with -O.
+    upstream = 'AsTheCrowFlies/Libs/SomethingNeedDoing/'
+    pin = json.loads(payload[upstream + 'UPSTREAM.json'])
+    if (not isinstance(pin, dict)
+            or pin.get('repository') != 'https://github.com/elithrar/SomethingNeedDoing'
+            or pin.get('tag') != 'v0.6.2' or pin.get('version') != '0.6.2'
+            or pin.get('commit') != 'dd74f734fa8152057ba517e54c6484b5406799d1'):
+        raise ValueError('Unexpected SomethingNeedDoing source or version')
+    checksums = pin.get('sha256')
+    required = {'Core.lua', 'Diagnostics.lua', 'Scope.lua', 'State.lua', 'Settings.lua', 'UI.lua', 'Options.lua', 'LICENSE'}
+    if not isinstance(checksums, dict) or set(checksums) != required:
+        raise ValueError('Incomplete or unexpected SomethingNeedDoing file list')
+    for name, checksum in checksums.items():
+        data_bytes = payload.get(upstream + name)
+        if data_bytes is None or sha(data_bytes) != checksum or data_bytes != (root / upstream / name).read_bytes():
+            raise ValueError('SomethingNeedDoing checksum mismatch for ' + name)
     provenance_bytes = read(root / 'docs/data-provenance.json')
     provenance = json.loads(provenance_bytes)
     taxi = (root / '.work/LocalTaxi.lua').read_bytes() if local_data else payload['AsTheCrowFlies/Data/Taxi.lua']

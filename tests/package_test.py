@@ -81,6 +81,10 @@ class Packages(unittest.TestCase):
             self.assertIn('## Version: ' + VERSION, toc)
             self.assertIn('## X-Curse-Project-ID: 1739133', toc)
             self.assertEqual([line for line in toc if line and not line.startswith('#')], TOC_FILES)
+            snd = 'AsTheCrowFlies/Libs/SomethingNeedDoing/'
+            pin = json.loads(archive.read(snd + 'UPSTREAM.json'))
+            for name, checksum in pin['sha256'].items():
+                self.assertEqual(digest(archive.read(snd + name)), checksum, name)
             bindings = ET.fromstring(archive.read('AsTheCrowFlies/Bindings.xml'))
             self.assertEqual(bindings.tag, 'Bindings')
             toggle = bindings.find("Binding[@name='ASTHECROWFLIES_TOGGLE']")
@@ -151,6 +155,25 @@ class Packages(unittest.TestCase):
                 os.utime(source, (946684800, 946684800))
             self.builder.build(root=root, release=True)
             self.assertEqual(first, path.read_bytes())
+
+    def test_changed_snd_source_license_or_pin_cannot_be_packaged(self):
+        with fixture() as root:
+            snd = root / 'AsTheCrowFlies/Libs/SomethingNeedDoing'
+            pin = json.loads((snd / 'UPSTREAM.json').read_text())
+            for name, changed in (
+                ('UI.lua', b'-- changed runtime\n'),
+                ('LICENSE', b''),
+                ('UPSTREAM.json', json.dumps(dict(pin, commit='0' * 40)).encode()),
+                ('UPSTREAM.json', json.dumps(dict(pin, sha256={})).encode()),
+            ):
+                path = snd / name
+                original = path.read_bytes()
+                path.write_bytes(changed)
+                for release in (False, True):
+                    with self.subTest(name=name, release=release):
+                        with self.assertRaisesRegex(ValueError, 'SomethingNeedDoing'):
+                            self.builder.build(root=root, release=release)
+                path.write_bytes(original)
 
     def test_source_stub_or_corrupted_flight_data_cannot_be_packaged(self):
         with fixture() as root:
