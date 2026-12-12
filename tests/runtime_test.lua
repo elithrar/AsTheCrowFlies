@@ -44,6 +44,7 @@ function methods:Show() self.showCount=(self.showCount or 0)+1;local changed=sel
 function methods:Hide() local changed=self.shown~=false;self.shown=false;if changed and self.scripts.OnHide then self.scripts.OnHide(self) end end
 function methods:SetShown(v) if v then self:Show() else self:Hide() end end
 function methods:IsShown() return self.shown~=false end
+function methods:IsVisible() return self:IsShown() and (not self.parent or self.parent:IsVisible()) end
 function methods:SetText(v,r,g,b,a,wrap)
     self.text=v
     if self.kind=='GameTooltip' and self.TextLeft1 then
@@ -87,6 +88,7 @@ function methods:GenerateMenu() self.generated=(self.generated or 0)+1 end
 function methods:RegisterCallback(event,callback,owner) self.callbacks=self.callbacks or {};self.callbacks[event]={callback,owner} end
 function methods:TriggerEvent(event,...) local entry=self.callbacks and self.callbacks[event];if entry then entry[1](entry[2],...) end end
 function methods:CloseMenu() self.menuClosed=true;self.menuOpen=false;self:TriggerEvent('OnMenuClose') end
+function methods:GetMenuDescription() return self.menuDescription end
 function methods:IsMenuOpen() return self.menuOpen==true end
 function methods:GetUnboundedStringWidth()
     local longest=0;for line in ((self.text or '')..'\n'):gmatch('(.-)\n') do longest=math.max(longest,#line) end
@@ -118,6 +120,7 @@ function methods:GetTop() return 600 end
 function methods:GetBottom() return self:GetTop()-self:GetHeight() end
 function methods:SetTexture(v) self.texture=v;self.atlas=nil;return true end
 function methods:SetAtlas(v,useSize,filter,reset,wrapH,wrapV)
+    if v=='Minimal_SliderBar_Left' or v=='_Minimal_SliderBar_Middle' or v=='Minimal_SliderBar_Right' then self.atlas=v;return end
     if v:match('^common%-search%-border%-') then
         assert(v=='common-search-border-left' or v=='common-search-border-middle' or v=='common-search-border-right')
     else assert(useSize==false and reset==true and wrapH=='CLAMP' and wrapV=='CLAMP') end
@@ -469,7 +472,7 @@ test('fonts reach dropdown rows and late SharedMedia registration',function()
     callbacks.LibSharedMedia_Registered(nil,'font')
     local font=option(N.Options,'appearance',2)
     assert(U.title.font=='expressway.ttf' and font.Text.font=='expressway.ttf' and U.menuFont.font=='expressway.ttf',tostring(U.title.font)..'/'..tostring(font.Text.font)..'/'..tostring(U.menuFont.font)..'/'..N.App:Get('font'))
-    local initializers={};local root={SetScrollMode=function() end,AddMenuReleasedCallback=function()end,CreateRadio=function() return {AddInitializer=function(_,fn) initializers[#initializers+1]=fn end} end}
+    local initializers={};local root={SetScrollMode=function() end,AddMenuAcquiredCallback=function()end,AddMenuReleasedCallback=function()end,CreateRadio=function() return {AddInitializer=function(_,fn) initializers[#initializers+1]=fn end} end}
     U.routeOrder.menu(nil,root);local fontString=setmetatable({SetFontObject=function(self,font) self.actual=font end},{__index=function(_,key) if key=='SetFont' then error('compositor SetFont access') end end})
     initializers[1]({fontString=fontString});assert(fontString.actual==U.menuFont)
     local before=#U.texts;U:RefreshFonts();assert(#U.texts==before);LibStub=nil;N.App.fonts:Refresh()
@@ -749,10 +752,10 @@ test('typed intent planning keeps semantic candidates ahead of closer incidental
 end)
 test('edge selection and unlocked dragging tuck on the correct side without changing navigation',function()
     C:Stop();C:ShowPanel(true);local saved=N.Model.Copy(C.profile);local state=C.nav;local O=N.Options
-    local actions={};local root={SetScrollMode=function() end,AddMenuReleasedCallback=function()end,CreateRadio=function(_,label,selected,choose)
+    local actions={};local root={SetScrollMode=function() end,AddMenuAcquiredCallback=function()end,AddMenuReleasedCallback=function()end,CreateRadio=function(_,label,selected,choose)
         actions[label]=function()choose(({['Right screen edge']='right',['Left screen edge']='left',['Free (dragged)']='none'})[label])end;return {AddInitializer=function() end}
     end}
-    option(O,'position',2).menu(nil,root);actions['Right screen edge']()
+    local dropdown=option(O,'position',2);dropdown.menuDescription=root;dropdown.menuOpen=true;dropdown.menu(dropdown,root);actions['Right screen edge']();dropdown:CloseMenu()
     assert(C.profile.dock=='right' and C.tucked and U.handle:IsShown() and not U.frame:IsShown() and C.nav==state)
     assert(U.handle.point[1]=='TOPRIGHT');U.handle.scripts.OnMouseDown(U.handle,'LeftButton');U.handle.scripts.OnClick();assert(not C.tucked and U.frame:IsShown())
     setPreference(C,'locked',true);local x,y=C.profile.x,C.profile.y
@@ -2050,7 +2053,7 @@ test('theme chrome preserves explicit colors and saved visibility',function()
     local fresh=boot();local c,u=fresh.Core,fresh.UI;local f=u.frame
     assert(f.template=='BackdropTemplate' and f.backdrop.edgeFile=='Interface\\Buttons\\WHITE8X8')
     assert(fresh.App:Set('theme','forever'));assert(f.backdrop.edgeFile=='Interface\\DialogFrame\\UI-DialogBox-Border')
-    assert(f.borderColor[1]==fresh.SomethingNeedDoing.Themes.forever.colors.border[1])
+    assert(f.borderColor[1]==.98 and f.borderColor[2]==.95 and f.borderColor[3]==.87, "Forever dialog artwork uses the native warm tint")
     local sizes=f.nativeBackdropSizes or 0;f.scripts.OnSizeChanged(f,400,250);assert(f.nativeBackdropSizes==sizes+1)
     setPreference(c,'colors.background',{.2,.3,.4});assert(f.backdropColor[1]==.2 and f.backdropColor[4]==.94)
     assert(fresh.Options:Open());assert(u.menu.backdropColor[1]==.2 and fresh.Options.frame.backdropColor[1]~=.2)
@@ -2181,7 +2184,7 @@ test('compact options share theme controls without losing page navigation',funct
     assert(panel._maximum==0 and not panel.bar:IsShown())
     assert(not panel._texts['appearance:section:1'])
     for _,id in ipairs({'navigation','position','profiles','appearance'})do
-        local tab=panel._pool['tab:'..id];assert(tab.mouseEnabled and tab.clickButtons[1]=='LeftButtonUp')
+        local tab=panel._pool[':tab:'..id];assert(tab.mouseEnabled and tab.clickButtons[1]=='LeftButtonUp')
         tab.scripts.OnClick(tab,'LeftButton');assert(panel._page==id and panel:IsShown())
     end
     local swatch=panel._pool['appearance:1:5'];local colorLabel=panel._texts['appearance:1:5:label']
@@ -2191,8 +2194,8 @@ test('compact options share theme controls without losing page navigation',funct
     for _,theme in ipairs({'modern','forever'})do
         assert(fresh.App:Set('theme',theme));font:OnButtonStateChanged()
         assert(not font.Background:IsShown() and not font.Arrow:IsShown())
-        assert(panel._pool['tab:appearance']._selected:IsShown())
-        assert(o:Open('navigation'));assert(panel._pool['tab:navigation']._selected:IsShown())
+        assert(panel._pool[':tab:appearance']._selected:IsShown())
+        assert(o:Open('navigation'));assert(panel._pool[':tab:navigation']._selected:IsShown())
         assert(o:Open('appearance'))
     end
 end)
