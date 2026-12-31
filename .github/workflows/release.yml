@@ -43,7 +43,7 @@ jobs:
           git fetch origin main:refs/remotes/origin/main
           python tools/release.py
       - name: Install Lua 5.1 test runtime
-        run: python -m pip install --target .work/pydeps lupa==2.8
+        run: python -m pip install --target .work/pydeps lupa==2.9
       - name: Test and build the complete release ZIP
         run: |
           python tests/run.py

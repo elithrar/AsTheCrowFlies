@@ -8,7 +8,7 @@ For behavior changes, consult [BEHAVIOR.md](docs/BEHAVIOR.md); for data changes,
 
 ## Validation
 
-Run commands from the repository root. CI uses Python 3.12. If the Lua test dependency is missing, install it with `python -m pip install --target .work/pydeps lupa==2.8`.
+Run commands from the repository root. CI uses Python 3.12. If the Lua test dependency is missing, install it with `python -m pip install --target .work/pydeps lupa==2.9`.
 
 | Change | Relevant checks |
 | --- | --- |
