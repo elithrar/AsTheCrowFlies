@@ -25,7 +25,7 @@ Open an issue first. Include your Forever build and a reproducible route or UI p
 
 ## Development
 
-In a source checkout, install the test runtime with `python -m pip install --target .work/pydeps lupa==2.8`, then run `python tests/run.py`, `python tests/release_test.py`, and `python tests/package_test.py --source-only` from the repository root. Build a release ZIP with `python tools/package.py --release`; output is written to `dist/`.
+In a source checkout, install the test runtime with `python -m pip install --target .work/pydeps lupa==2.9`, then run `python tests/run.py`, `python tests/release_test.py`, and `python tests/package_test.py --source-only` from the repository root. Build a release ZIP with `python tools/package.py --release`; output is written to `dist/`.
 
 See [behavior details](docs/BEHAVIOR.md), [data coverage](docs/COVERAGE.md), [validation coverage](docs/VALIDATION.md), and [release instructions](docs/RELEASING.md).
 
